@@ -12,6 +12,9 @@ export type Tenant = {
 export type Me = {
   name: string;
   email: string;
+  loginId: string;
+  role: "super_admin" | "manager" | "receptionist";
+  tenantId: string | null;
   simulated: boolean;
   kind: string;
   aiMode: "live" | "demo";

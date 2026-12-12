@@ -42,13 +42,13 @@ export function SettingsPage() {
           {tenant.terminology.industryLabel} · {tenant.timezone} · {tenant.slug}
         </p>
         <p className="mt-2">
-          Signed in as {me?.name} ({me?.email}). {me?.simulated ? "This local session uses the simulated viewer." : "Signed in with Cursor."}
+          Signed in as {me?.name} · user ID {me?.loginId} · {me?.role === "super_admin" ? "Super admin" : me?.role === "manager" ? "Manager" : "Receptionist"}.
         </p>
         <p className="mt-1 text-muted-foreground">
           AI: {me?.aiMode === "live" ? `Gemini live (${me.model})` : "Demo mode until GEMINI_API_KEY is set. Demo replies are labelled and still write real bookings."}
         </p>
       </section>
-      <section className="rounded-lg border bg-card p-4">
+      {me?.role === "super_admin" ? <section className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-medium">New workspace</h2>
         <p className="mt-1 text-sm text-muted-foreground">Salon and other service businesses start from the shared platform with their own terminology.</p>
         <form
@@ -75,7 +75,7 @@ export function SettingsPage() {
             Create
           </Button>
         </form>
-      </section>
+      </section> : null}
       <section className="rounded-lg border bg-card">
         <h2 className="border-b px-4 py-3 text-sm font-medium">Audit log</h2>
         {audit.isLoading ? <LoadingBlock /> : null}

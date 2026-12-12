@@ -1,8 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Shell } from "@/components/shell";
+import { ApiError, api } from "@/lib/api";
+import type { Me } from "@/lib/types";
 import { AgentsPage } from "@/pages/agents";
 import { AnalyticsPage } from "@/pages/analytics";
 import { BookingsPage } from "@/pages/bookings";
@@ -11,7 +13,9 @@ import { CustomerPage, CustomersPage } from "@/pages/customers";
 import { InboxPage } from "@/pages/inbox";
 import { IntegrationsPage } from "@/pages/integrations";
 import { KnowledgePage } from "@/pages/knowledge";
+import { LoginPage } from "@/pages/login";
 import { OverviewPage } from "@/pages/overview";
+import { PlatformPage } from "@/pages/platform";
 import { SettingsPage } from "@/pages/settings";
 import { TeamPage } from "@/pages/team";
 import { WorkspaceProvider } from "@/workspace";
@@ -25,27 +29,63 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <BrowserRouter>
-          <WorkspaceProvider>
-            <Shell>
-              <Routes>
-                <Route path="/" element={<OverviewPage />} />
-                <Route path="/inbox" element={<InboxPage />} />
-                <Route path="/bookings" element={<BookingsPage />} />
-                <Route path="/customers" element={<CustomersPage />} />
-                <Route path="/customers/:customerId" element={<CustomerPage />} />
-                <Route path="/catalog" element={<CatalogPage />} />
-                <Route path="/agents" element={<AgentsPage />} />
-                <Route path="/knowledge" element={<KnowledgePage />} />
-                <Route path="/analytics" element={<AnalyticsPage />} />
-                <Route path="/integrations" element={<IntegrationsPage />} />
-                <Route path="/team" element={<TeamPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-              </Routes>
-            </Shell>
-          </WorkspaceProvider>
+          <Desk />
         </BrowserRouter>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
+  );
+}
+
+function Desk() {
+  const queryClient = useQueryClient();
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: async (): Promise<Me | null> => {
+      try {
+        return await api<Me>("/api/me");
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return null;
+        throw error;
+      }
+    },
+    retry: false,
+  });
+  if (me.isLoading) {
+    return <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">Loading workspace…</div>;
+  }
+  if (!me.data) {
+    if (me.error) {
+      return (
+        <div className="grid min-h-screen place-items-center px-6">
+          <div className="max-w-md rounded-lg border bg-card p-6">
+            <p className="font-medium">Sign-in unavailable</p>
+            <p className="mt-1 text-sm text-muted-foreground">{me.error.message}</p>
+          </div>
+        </div>
+      );
+    }
+    return <LoginPage onSignedIn={(profile) => queryClient.setQueryData(["me"], profile)} />;
+  }
+  return (
+    <WorkspaceProvider>
+      <Shell>
+        <Routes>
+          <Route path="/" element={<OverviewPage />} />
+          <Route path="/platform" element={<PlatformPage />} />
+          <Route path="/inbox" element={<InboxPage />} />
+          <Route path="/bookings" element={<BookingsPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/customers/:customerId" element={<CustomerPage />} />
+          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/team" element={<TeamPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </Shell>
+    </WorkspaceProvider>
   );
 }

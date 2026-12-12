@@ -11,7 +11,13 @@ npm install
 npm run dev
 ```
 
-The UI is at port 5281.
+The UI is at port 5281. Sign in with a sample user ID:
+
+| User ID | Password | Sees |
+| --- | --- | --- |
+| `owner` | `meridian` | Every workspace and every customer |
+| `abc.manager` | `clinic123` | ABC Dental Clinic only |
+| `abc.reception` | `clinic123` | ABC Dental Clinic only |
 
 ```bash
 npm run build

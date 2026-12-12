@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Bot,
+  Building2,
   CalendarDays,
   ChevronsLeft,
   ChevronsRight,
@@ -38,6 +39,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/platform", label: "All customers", icon: Building2, ownerOnly: true },
   { to: "/inbox", label: "AI Inbox", icon: Inbox },
   { to: "/bookings", label: "Bookings", icon: CalendarDays, term: "bookings" as const },
   { to: "/customers", label: "Customers", icon: Users, term: "customers" as const },
@@ -58,8 +60,15 @@ function crumb(path: string, terms: Terminology) {
   return CRUMB[path] ?? "Meridian";
 }
 
+const ROLE_LABEL = {
+  super_admin: "Super admin",
+  manager: "Manager",
+  receptionist: "Receptionist",
+} as const;
+
 const CRUMB: Record<string, string> = {
   "/": "Overview",
+  "/platform": "All customers",
   "/inbox": "AI Inbox",
   "/bookings": "Bookings",
   "/customers": "Customers",
@@ -74,9 +83,11 @@ const CRUMB: Record<string, string> = {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { tenant, tenants, setTenantId, me, loading, error } = useWorkspace();
+  const queryClient = useQueryClient();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const canSwitch = me?.role === "super_admin" && tenants.length > 1;
 
   if (loading) {
     return <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">Loading workspace…</div>;
@@ -102,6 +113,9 @@ export function Shell({ children }: { children: ReactNode }) {
       catalog={tenant.terminology.catalog}
       tenants={tenants.map((item) => ({ id: item.id, name: item.name, industry: item.terminology.industryLabel }))}
       tenantId={tenant.id}
+      canSwitch={canSwitch}
+      role={me ? ROLE_LABEL[me.role] : ""}
+      owner={me?.role === "super_admin"}
       onSwitch={setTenantId}
       onNavigate={() => setMobileOpen(false)}
     />
@@ -135,7 +149,15 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <GlobalSearch tenantId={tenant.id} />
             <Notifications tenantId={tenant.id} />
-            <Profile me={me} />
+            <Profile
+              me={me}
+              onSignOut={() => {
+                void api("/api/logout", { method: "POST" }).finally(() => {
+                  queryClient.setQueryData(["me"], null);
+                  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+                });
+              }}
+            />
           </div>
         </header>
         <main className="flex-1 px-3 py-4 md:px-6 md:py-6">{children}</main>
@@ -161,6 +183,9 @@ function WorkspaceNav({
   catalog,
   tenants,
   tenantId,
+  canSwitch,
+  role,
+  owner,
   onSwitch,
   onNavigate,
 }: {
@@ -172,48 +197,68 @@ function WorkspaceNav({
   catalog: string;
   tenants: { id: string; name: string; industry: string }[];
   tenantId: string;
+  canSwitch: boolean;
+  role: string;
+  owner: boolean;
   onSwitch: (id: string) => void;
   onNavigate: () => void;
 }) {
   const labels: Record<string, string> = { customers, bookings, catalog };
+  const identity = (
+    <span className={cn("flex w-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left", collapsed && "justify-center px-0")}>
+      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
+        {tenantName.slice(0, 1)}
+      </span>
+      {collapsed ? null : (
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{tenantName}</span>
+          <span className="block truncate text-xs text-muted-foreground">{role ? `${role} · ${industry}` : industry}</span>
+        </span>
+      )}
+    </span>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={cn("border-b p-3", collapsed && "px-2")}>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className={cn(
-              "flex w-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left hover:bg-muted",
-              collapsed && "justify-center px-0",
-            )}
-          >
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
-              {tenantName.slice(0, 1)}
-            </span>
-            {collapsed ? null : (
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{tenantName}</span>
-                <span className="block text-xs text-muted-foreground">{industry}</span>
+        {canSwitch ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left hover:bg-muted",
+                collapsed && "justify-center px-0",
+              )}
+            >
+              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
+                {tenantName.slice(0, 1)}
               </span>
-            )}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-64">
-            <DropdownMenuGroup>
-            <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-            {tenants.map((item) => (
-              <DropdownMenuItem key={item.id} onClick={() => onSwitch(item.id)}>
+              {collapsed ? null : (
                 <span className="min-w-0">
-                  <span className="block truncate">{item.name}</span>
-                  <span className="text-xs text-muted-foreground">{item.industry}</span>
+                  <span className="block truncate text-sm font-medium">{tenantName}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{role ? `${role} · ${industry}` : industry}</span>
                 </span>
-                {item.id === tenantId ? <span className="ml-auto text-xs text-muted-foreground">Active</span> : null}
-              </DropdownMenuItem>
-            ))}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-64">
+              <DropdownMenuGroup>
+              <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+              {tenants.map((item) => (
+                <DropdownMenuItem key={item.id} onClick={() => onSwitch(item.id)}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{item.name}</span>
+                    <span className="text-xs text-muted-foreground">{item.industry}</span>
+                  </span>
+                  {item.id === tenantId ? <span className="ml-auto text-xs text-muted-foreground">Active</span> : null}
+                </DropdownMenuItem>
+              ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          identity
+        )}
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-        {NAV.map((item) => {
+        {NAV.filter((item) => !("ownerOnly" in item) || !item.ownerOnly || owner).map((item) => {
           const label = item.term ? labels[item.term] : item.label;
           const Icon = item.icon;
           return (
@@ -340,24 +385,31 @@ function Notifications({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Profile({ me }: { me: { name: string; email: string; simulated: boolean; aiMode: string } | undefined }) {
+function Profile({
+  me,
+  onSignOut,
+}: {
+  me: { name: string; loginId: string; role: keyof typeof ROLE_LABEL; aiMode: string } | undefined;
+  onSignOut: () => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="ml-1 flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-muted">
         <span className="grid size-7 place-items-center rounded-full bg-muted text-xs font-medium">{(me?.name ?? "U").slice(0, 1)}</span>
         <span className="hidden text-left md:block">
-          <span className="block text-sm leading-tight">{me?.name ?? "Viewer"}</span>
-          <span className="block text-xs text-muted-foreground">{me?.simulated ? "Simulated viewer" : "Cursor account"}</span>
+          <span className="block text-sm leading-tight">{me?.name ?? "Signed out"}</span>
+          <span className="block text-xs text-muted-foreground">{me ? ROLE_LABEL[me.role] : ""}</span>
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuGroup>
         <DropdownMenuLabel>
           <span className="block">{me?.name}</span>
-          <span className="block font-normal text-muted-foreground">{me?.email}</span>
+          <span className="block font-normal text-muted-foreground">User ID {me?.loginId}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled>AI mode: {me?.aiMode === "live" ? "Gemini live" : "Demo"}</DropdownMenuItem>
+        <DropdownMenuItem onClick={onSignOut}>Sign out</DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
