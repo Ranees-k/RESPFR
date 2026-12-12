@@ -139,6 +139,16 @@ export function CatalogPage() {
   );
 }
 
+function serviceErrorMessage(errors: FieldErrors<z.input<typeof resourceSchema>>["newServices"]) {
+  if (!errors || !Array.isArray(errors)) return "";
+  for (const item of errors) {
+    if (item?.name?.message) return item.name.message;
+    if (item?.durationMin?.message) return item.durationMin.message;
+    if (item?.priceRupees?.message) return item.priceRupees.message;
+  }
+  return "";
+}
+
 function fieldErrorMessage(errors: FieldErrors<z.input<typeof resourceSchema>>["fields"]) {
   if (!errors) return "";
   if (!Array.isArray(errors)) return errors.message || errors.root?.message || "";
@@ -162,11 +172,12 @@ function ResourceDialog({
   const queryClient = useQueryClient();
   const form = useForm<z.input<typeof resourceSchema>>({
     resolver: zodResolver(resourceSchema),
-    defaultValues: { name: "", kind: "", capacity: 1, staffId: "", serviceIds: [], fields: [{ key: "", value: "" }] },
+    defaultValues: { name: "", kind: "", capacity: 1, staffId: "", serviceIds: [], newServices: [], fields: [{ key: "", value: "" }] },
   });
   const extra = useFieldArray({ control: form.control, name: "fields" });
+  const addedServices = useFieldArray({ control: form.control, name: "newServices" });
   const save = useMutation({
-    mutationFn: (body: z.infer<typeof resourceSchema>) =>
+    mutationFn: (body: z.input<typeof resourceSchema>) =>
       api(`/api/tenants/${tenant!.id}/resources`, { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success(`${tenant!.terminology.resource} added`);
@@ -187,7 +198,7 @@ function ResourceDialog({
         </DialogHeader>
         <form
           className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1"
-          onSubmit={form.handleSubmit((values) => save.mutate(resourceSchema.parse(values)))}
+          onSubmit={form.handleSubmit(() => save.mutate(form.getValues()))}
         >
           <label className="grid gap-1 text-sm font-medium">
             Name
@@ -217,8 +228,43 @@ function ResourceDialog({
                 {service.name}
               </label>
             ))}
+            {addedServices.fields.length > 0 ? (
+              <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-[1fr_5.5rem_6.5rem_auto]">
+                <span>Name</span>
+                <span>Minutes</span>
+                <span>Price ₹</span>
+              </div>
+            ) : null}
+            {addedServices.fields.map((field, index) => (
+              <div key={field.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_5.5rem_6.5rem_auto]">
+                <Input {...form.register(`newServices.${index}.name`)} placeholder="New service name" aria-label="New service name" />
+                <Input
+                  type="number"
+                  min={0}
+                  {...form.register(`newServices.${index}.durationMin`, { valueAsNumber: true })}
+                  placeholder="Min"
+                  aria-label="Minutes"
+                />
+                <Input
+                  type="number"
+                  min={0}
+                  {...form.register(`newServices.${index}.priceRupees`, { valueAsNumber: true })}
+                  placeholder="₹"
+                  aria-label="Price in rupees"
+                />
+                <Button type="button" variant="outline" onClick={() => addedServices.remove(index)}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={() => addedServices.append({ name: "", durationMin: 30, priceRupees: 0 })}>
+              Add service
+            </Button>
             {form.formState.errors.serviceIds?.message ? (
               <p className="text-xs text-destructive">{form.formState.errors.serviceIds.message}</p>
+            ) : null}
+            {serviceErrorMessage(form.formState.errors.newServices) ? (
+              <p className="text-xs text-destructive">{serviceErrorMessage(form.formState.errors.newServices)}</p>
             ) : null}
           </fieldset>
           <fieldset className="grid gap-2">
@@ -245,7 +291,7 @@ function ResourceDialog({
             </p>
           ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending || services.length === 0}>
+            <Button type="submit" disabled={save.isPending}>
               Save
             </Button>
           </DialogFooter>
