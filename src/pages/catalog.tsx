@@ -7,7 +7,6 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { api } from "@/lib/api";
 import { resourceSchema } from "@shared/schemas.ts";
@@ -35,8 +34,6 @@ type Catalog = {
   classes: { id: string; name: string; startsAt: string; durationMin: number; capacity: number; trainerName: string | null }[];
   memberships: { plan_name: string; status: string; members: number }[];
 };
-
-type Staff = { id: string; name: string; status: string };
 
 export function CatalogPage() {
   const { tenant } = useWorkspace();
@@ -163,11 +160,6 @@ function ResourceDialog({
 }) {
   const { tenant } = useWorkspace();
   const queryClient = useQueryClient();
-  const staff = useQuery({
-    queryKey: ["tenant", tenant?.id, "staff"],
-    enabled: open && Boolean(tenant),
-    queryFn: () => api<Staff[]>(`/api/tenants/${tenant!.id}/staff`),
-  });
   const form = useForm<z.input<typeof resourceSchema>>({
     resolver: zodResolver(resourceSchema),
     defaultValues: { name: "", kind: "", capacity: 1, staffId: "", serviceIds: [], fields: [{ key: "", value: "" }] },
@@ -208,23 +200,6 @@ function ResourceDialog({
           <label className="grid gap-1 text-sm font-medium">
             Capacity
             <Input type="number" min={1} {...form.register("capacity", { valueAsNumber: true })} />
-          </label>
-          <label className="grid gap-1 text-sm font-medium">
-            Staff
-            <Select value={form.watch("staffId") || null} onValueChange={(value) => form.setValue("staffId", value ?? "")}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="No staff link" />
-              </SelectTrigger>
-              <SelectContent>
-                {(staff.data ?? [])
-                  .filter((person) => person.status === "active")
-                  .map((person) => (
-                    <SelectItem key={person.id} value={person.id}>
-                      {person.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
           </label>
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Services this {terms.resource.toLowerCase()} can perform</legend>
