@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFieldArray, useForm, type FieldErrors } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -30,6 +30,8 @@ type Catalog = {
     beds?: number;
     meta?: { key: string; value: string }[];
     serviceNames?: string[];
+    serviceIds?: string[];
+    active: boolean;
   }[];
   classes: { id: string; name: string; startsAt: string; durationMin: number; capacity: number; trainerName: string | null }[];
   memberships: { plan_name: string; status: string; members: number }[];
@@ -37,11 +39,38 @@ type Catalog = {
 
 export function CatalogPage() {
   const { tenant } = useWorkspace();
-  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Catalog["resources"][number] | null>(null);
+  const [removing, setRemoving] = useState<Catalog["resources"][number] | null>(null);
   const query = useQuery({
     queryKey: ["tenant", tenant?.id, "catalog"],
     enabled: Boolean(tenant),
     queryFn: () => api<Catalog>(`/api/tenants/${tenant!.id}/catalog`),
+  });
+  const remove = useMutation({
+    mutationFn: (resourceId: string) => api(`/api/tenants/${tenant!.id}/resources/${resourceId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success(`${tenant!.terminology.resource} deleted`);
+      setRemoving(null);
+      void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message);
+      setRemoving(null);
+    },
+  });
+  const toggle = useMutation({
+    mutationFn: (resource: Catalog["resources"][number]) =>
+      api(`/api/tenants/${tenant!.id}/resources/${resource.id}/active`, {
+        method: "PATCH",
+        body: JSON.stringify({ active: !resource.active }),
+      }),
+    onSuccess: (_result, resource) => {
+      toast.success(resource.active ? `${tenant!.terminology.resource} disabled` : `${tenant!.terminology.resource} enabled`);
+      void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
   if (!tenant) return null;
   if (query.isLoading) return <LoadingBlock />;
@@ -53,7 +82,16 @@ export function CatalogPage() {
       <PageHeader
         title={terms.catalog}
         description={`${terms.services} and ${terms.resources.toLowerCase()} the agent is allowed to book.`}
-        action={<Button onClick={() => setOpen(true)}>Add {terms.resource.toLowerCase()}</Button>}
+        action={
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setCreating(true);
+            }}
+          >
+            Add {terms.resource.toLowerCase()}
+          </Button>
+        }
       />
       <div className="grid gap-3 lg:grid-cols-2">
         <section className="rounded-lg border bg-card">
@@ -80,25 +118,43 @@ export function CatalogPage() {
           {data.resources.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None yet.</p> : null}
           <ul className="divide-y">
             {data.resources.map((resource) => (
-              <li key={resource.id} className="px-4 py-3 text-sm">
-                <p className="font-medium">{resource.name}</p>
-                <p className="text-xs text-muted-foreground">
-                  {resource.specialty || resource.kind}
-                  {resource.roomNumber ? ` · Room ${resource.roomNumber}` : ""}
-                  {resource.floor ? ` · Floor ${resource.floor}` : ""}
-                  {resource.beds ? ` · ${resource.beds} beds` : ""}
-                  {resource.registrationNo ? ` · ${resource.registrationNo}` : ""}
-                  {` · capacity ${resource.capacity}`}
-                  {resource.staffName ? ` · ${resource.staffName}` : ""}
-                </p>
-                {resource.serviceNames && resource.serviceNames.length > 0 ? (
-                  <p className="mt-1 text-xs text-muted-foreground">{resource.serviceNames.join(", ")}</p>
-                ) : null}
-                {resource.meta && resource.meta.length > 0 ? (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {resource.meta.map((field) => `${field.key}: ${field.value}`).join(" · ")}
-                  </p>
-                ) : null}
+              <li key={resource.id} className={`px-4 py-3 text-sm ${resource.active ? "" : "opacity-60"}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {resource.name}
+                      {resource.active ? null : <span className="ml-2 text-xs font-normal text-muted-foreground">Disabled</span>}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {resource.specialty || resource.kind}
+                      {resource.roomNumber ? ` · Room ${resource.roomNumber}` : ""}
+                      {resource.floor ? ` · Floor ${resource.floor}` : ""}
+                      {resource.beds ? ` · ${resource.beds} beds` : ""}
+                      {resource.registrationNo ? ` · ${resource.registrationNo}` : ""}
+                      {` · capacity ${resource.capacity}`}
+                      {resource.staffName ? ` · ${resource.staffName}` : ""}
+                    </p>
+                    {resource.serviceNames && resource.serviceNames.length > 0 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">{resource.serviceNames.join(", ")}</p>
+                    ) : null}
+                    {resource.meta && resource.meta.length > 0 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {resource.meta.map((field) => `${field.key}: ${field.value}`).join(" · ")}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                    <Button size="sm" variant="outline" onClick={() => setEditing(resource)}>
+                      Edit
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(resource)}>
+                      {resource.active ? "Disable" : "Enable"}
+                    </Button>
+                    <Button size="sm" variant="destructive" onClick={() => setRemoving(resource)}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
               </li>
             ))}
           </ul>
@@ -134,7 +190,35 @@ export function CatalogPage() {
           </section>
         ) : null}
       </div>
-      <ResourceDialog open={open} onOpenChange={setOpen} services={data.services} />
+      <ResourceDialog
+        open={creating || editing !== null}
+        resource={editing}
+        onOpenChange={(next) => {
+          if (!next) {
+            setCreating(false);
+            setEditing(null);
+          }
+        }}
+        services={data.services}
+      />
+      <Dialog open={removing !== null} onOpenChange={(next) => !next && setRemoving(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {removing?.name}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This removes the {terms.resource.toLowerCase()} from the bookable list. If they already have appointments, disable them instead.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemoving(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={remove.isPending} onClick={() => removing && remove.mutate(removing.id)}>
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -163,24 +247,53 @@ function ResourceDialog({
   open,
   onOpenChange,
   services,
+  resource,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   services: Catalog["services"];
+  resource: Catalog["resources"][number] | null;
 }) {
   const { tenant } = useWorkspace();
   const queryClient = useQueryClient();
   const form = useForm<z.input<typeof resourceSchema>>({
     resolver: zodResolver(resourceSchema),
-    defaultValues: { name: "", kind: "", capacity: 1, staffId: "", serviceIds: [], newServices: [], fields: [{ key: "", value: "" }] },
+    defaultValues: {
+      name: "",
+      kind: "",
+      capacity: 1,
+      specialty: "",
+      registrationNo: "",
+      staffId: "",
+      serviceIds: [],
+      newServices: [],
+      fields: [{ key: "", value: "" }],
+    },
   });
+  useEffect(() => {
+    if (!open) return;
+    form.reset({
+      name: resource?.name ?? "",
+      kind: resource?.kind ?? "",
+      capacity: resource?.capacity ?? 1,
+      specialty: resource?.specialty ?? "",
+      registrationNo: resource?.registrationNo ?? "",
+      staffId: "",
+      serviceIds: resource?.serviceIds ?? [],
+      newServices: [],
+      fields: resource?.meta?.length ? resource.meta : [{ key: "", value: "" }],
+    });
+  }, [open, resource, form]);
   const extra = useFieldArray({ control: form.control, name: "fields" });
   const addedServices = useFieldArray({ control: form.control, name: "newServices" });
   const save = useMutation({
     mutationFn: (body: z.input<typeof resourceSchema>) =>
-      api(`/api/tenants/${tenant!.id}/resources`, { method: "POST", body: JSON.stringify(body) }),
+      api(resource ? `/api/tenants/${tenant!.id}/resources/${resource.id}` : `/api/tenants/${tenant!.id}/resources`, {
+        method: resource ? "PATCH" : "POST",
+        body: JSON.stringify(body),
+      }),
     onSuccess: () => {
-      toast.success(`${tenant!.terminology.resource} added`);
+      toast.success(resource ? `${tenant!.terminology.resource} updated` : `${tenant!.terminology.resource} added`);
       onOpenChange(false);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
@@ -194,7 +307,7 @@ function ResourceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add {terms.resource.toLowerCase()}</DialogTitle>
+          <DialogTitle>{resource ? "Edit" : "Add"} {terms.resource.toLowerCase()}</DialogTitle>
         </DialogHeader>
         <form
           className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1"
@@ -212,6 +325,18 @@ function ResourceDialog({
             Capacity
             <Input type="number" min={1} {...form.register("capacity", { valueAsNumber: true })} />
           </label>
+          {tenant.industry === "clinic" ? (
+            <>
+              <label className="grid gap-1 text-sm font-medium">
+                Specialty
+                <Input {...form.register("specialty")} placeholder="Orthodontics" />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                Registration
+                <Input {...form.register("registrationNo")} placeholder="KAR-DEN-33811" />
+              </label>
+            </>
+          ) : null}
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Services this {terms.resource.toLowerCase()} can perform</legend>
             {services.length === 0 ? <p className="text-sm text-muted-foreground">Add a service before this can be booked.</p> : null}
