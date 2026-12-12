@@ -10,6 +10,7 @@ import {
   ChevronsRight,
   Inbox,
   LayoutDashboard,
+  LogOut,
   Menu,
   Plug,
   Search,
@@ -88,6 +89,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const canSwitch = me?.role === "super_admin" && tenants.length > 1;
+  const signOut = () => {
+    void api("/api/logout", { method: "POST" }).finally(() => {
+      queryClient.setQueryData(["me"], null);
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+    });
+  };
 
   if (loading) {
     return <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">Loading workspace…</div>;
@@ -118,6 +125,7 @@ export function Shell({ children }: { children: ReactNode }) {
       owner={me?.role === "super_admin"}
       onSwitch={setTenantId}
       onNavigate={() => setMobileOpen(false)}
+      onSignOut={signOut}
     />
   );
 
@@ -149,15 +157,11 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <GlobalSearch tenantId={tenant.id} />
             <Notifications tenantId={tenant.id} />
-            <Profile
-              me={me}
-              onSignOut={() => {
-                void api("/api/logout", { method: "POST" }).finally(() => {
-                  queryClient.setQueryData(["me"], null);
-                  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
-                });
-              }}
-            />
+            <Profile me={me} />
+            <Button variant="outline" size="sm" onClick={signOut}>
+              <LogOut />
+              Sign out
+            </Button>
           </div>
         </header>
         <main className="flex-1 px-3 py-4 md:px-6 md:py-6">{children}</main>
@@ -188,6 +192,7 @@ function WorkspaceNav({
   owner,
   onSwitch,
   onNavigate,
+  onSignOut,
 }: {
   collapsed: boolean;
   tenantName: string;
@@ -202,6 +207,7 @@ function WorkspaceNav({
   owner: boolean;
   onSwitch: (id: string) => void;
   onNavigate: () => void;
+  onSignOut: () => void;
 }) {
   const labels: Record<string, string> = { customers, bookings, catalog };
   const identity = (
@@ -282,6 +288,20 @@ function WorkspaceNav({
           );
         })}
       </nav>
+      <div className={cn("border-t p-2", collapsed && "px-1")}>
+        <button
+          type="button"
+          title="Sign out"
+          onClick={onSignOut}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
+            collapsed && "justify-center px-0",
+          )}
+        >
+          <LogOut className="size-4 shrink-0" />
+          {collapsed ? null : <span>Sign out</span>}
+        </button>
+      </div>
     </div>
   );
 }
@@ -385,13 +405,7 @@ function Notifications({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Profile({
-  me,
-  onSignOut,
-}: {
-  me: { name: string; loginId: string; role: keyof typeof ROLE_LABEL; aiMode: string } | undefined;
-  onSignOut: () => void;
-}) {
+function Profile({ me }: { me: { name: string; loginId: string; role: keyof typeof ROLE_LABEL; aiMode: string } | undefined }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="ml-1 flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-muted">
@@ -409,7 +423,6 @@ function Profile({
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled>AI mode: {me?.aiMode === "live" ? "Gemini live" : "Demo"}</DropdownMenuItem>
-        <DropdownMenuItem onClick={onSignOut}>Sign out</DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Shell } from "@/components/shell";
@@ -65,12 +65,18 @@ function Desk() {
         </div>
       );
     }
-    return <LoginPage onSignedIn={(profile) => queryClient.setQueryData(["me"], profile)} />;
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage onSignedIn={(profile) => queryClient.setQueryData(["me"], profile)} />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
   }
   return (
     <WorkspaceProvider>
       <Shell>
         <Routes>
+          <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/" element={<OverviewPage />} />
           <Route path="/platform" element={<PlatformPage />} />
           <Route path="/inbox" element={<InboxPage />} />
