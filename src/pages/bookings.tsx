@@ -269,8 +269,12 @@ function BookingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           </Field>
           <Field label={terms.service} error={form.formState.errors.serviceId?.message}>
             <Select value={form.watch("serviceId")} onValueChange={(value) => form.setValue("serviceId", value ?? "", { shouldValidate: true })}>
-              <SelectTrigger>
-                <SelectValue placeholder={`Choose a ${terms.service.toLowerCase()}`} />
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={`Choose a ${terms.service.toLowerCase()}`}>
+                  {(value: string | null) =>
+                    catalog.data?.services.find((service) => service.id === value)?.name ?? `Choose a ${terms.service.toLowerCase()}`
+                  }
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {(catalog.data?.services ?? []).map((service) => (
@@ -283,8 +287,12 @@ function BookingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           </Field>
           <Field label={terms.resource}>
             <Select value={form.watch("resourceId") ?? ""} onValueChange={(value) => form.setValue("resourceId", value || undefined)}>
-              <SelectTrigger>
-                <SelectValue placeholder="First available" />
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="First available">
+                  {(value: string | null) =>
+                    catalog.data?.resources.find((resource) => resource.id === value)?.name ?? "First available"
+                  }
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {(catalog.data?.resources ?? []).map((resource) => (

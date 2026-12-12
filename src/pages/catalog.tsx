@@ -1,19 +1,46 @@
-import { useQuery } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useFieldArray, useForm, type FieldErrors } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { api } from "@/lib/api";
+import { resourceSchema } from "@shared/schemas.ts";
 import { money, when } from "@/lib/format";
 import { useWorkspace } from "@/workspace";
 
 type Catalog = {
   industry: string;
   services: { id: string; name: string; description: string; durationMin: number; priceCents: number; category: string }[];
-  resources: { id: string; name: string; kind: string; capacity: number; specialty?: string; roomNumber?: string; category?: string; floor?: number; beds?: number }[];
+  resources: {
+    id: string;
+    name: string;
+    kind: string;
+    capacity: number;
+    staffName?: string | null;
+    specialty?: string;
+    registrationNo?: string;
+    roomNumber?: string;
+    category?: string;
+    floor?: number;
+    beds?: number;
+    meta?: { key: string; value: string }[];
+    serviceNames?: string[];
+  }[];
   classes: { id: string; name: string; startsAt: string; durationMin: number; capacity: number; trainerName: string | null }[];
   memberships: { plan_name: string; status: string; members: number }[];
 };
 
+type Staff = { id: string; name: string; status: string };
+
 export function CatalogPage() {
   const { tenant } = useWorkspace();
+  const [open, setOpen] = useState(false);
   const query = useQuery({
     queryKey: ["tenant", tenant?.id, "catalog"],
     enabled: Boolean(tenant),
@@ -26,7 +53,11 @@ export function CatalogPage() {
   const terms = tenant.terminology;
   return (
     <div>
-      <PageHeader title={terms.catalog} description={`${terms.services} and ${terms.resources.toLowerCase()} the agent is allowed to book.`} />
+      <PageHeader
+        title={terms.catalog}
+        description={`${terms.services} and ${terms.resources.toLowerCase()} the agent is allowed to book.`}
+        action={<Button onClick={() => setOpen(true)}>Add {terms.resource.toLowerCase()}</Button>}
+      />
       <div className="grid gap-3 lg:grid-cols-2">
         <section className="rounded-lg border bg-card">
           <h2 className="border-b px-4 py-3 text-sm font-medium">{terms.services}</h2>
@@ -49,6 +80,7 @@ export function CatalogPage() {
         </section>
         <section className="rounded-lg border bg-card">
           <h2 className="border-b px-4 py-3 text-sm font-medium">{terms.resources}</h2>
+          {data.resources.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None yet.</p> : null}
           <ul className="divide-y">
             {data.resources.map((resource) => (
               <li key={resource.id} className="px-4 py-3 text-sm">
@@ -58,8 +90,18 @@ export function CatalogPage() {
                   {resource.roomNumber ? ` · Room ${resource.roomNumber}` : ""}
                   {resource.floor ? ` · Floor ${resource.floor}` : ""}
                   {resource.beds ? ` · ${resource.beds} beds` : ""}
+                  {resource.registrationNo ? ` · ${resource.registrationNo}` : ""}
                   {` · capacity ${resource.capacity}`}
+                  {resource.staffName ? ` · ${resource.staffName}` : ""}
                 </p>
+                {resource.serviceNames && resource.serviceNames.length > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{resource.serviceNames.join(", ")}</p>
+                ) : null}
+                {resource.meta && resource.meta.length > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {resource.meta.map((field) => `${field.key}: ${field.value}`).join(" · ")}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -95,6 +137,145 @@ export function CatalogPage() {
           </section>
         ) : null}
       </div>
+      <ResourceDialog open={open} onOpenChange={setOpen} services={data.services} />
     </div>
+  );
+}
+
+function fieldErrorMessage(errors: FieldErrors<z.input<typeof resourceSchema>>["fields"]) {
+  if (!errors) return "";
+  if (!Array.isArray(errors)) return errors.message || errors.root?.message || "";
+  for (const item of errors) {
+    if (item?.key?.message) return item.key.message;
+    if (item?.value?.message) return item.value.message;
+  }
+  return "";
+}
+
+function ResourceDialog({
+  open,
+  onOpenChange,
+  services,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  services: Catalog["services"];
+}) {
+  const { tenant } = useWorkspace();
+  const queryClient = useQueryClient();
+  const staff = useQuery({
+    queryKey: ["tenant", tenant?.id, "staff"],
+    enabled: open && Boolean(tenant),
+    queryFn: () => api<Staff[]>(`/api/tenants/${tenant!.id}/staff`),
+  });
+  const form = useForm<z.input<typeof resourceSchema>>({
+    resolver: zodResolver(resourceSchema),
+    defaultValues: { name: "", kind: "", capacity: 1, staffId: "", serviceIds: [], fields: [{ key: "", value: "" }] },
+  });
+  const extra = useFieldArray({ control: form.control, name: "fields" });
+  const save = useMutation({
+    mutationFn: (body: z.infer<typeof resourceSchema>) =>
+      api(`/api/tenants/${tenant!.id}/resources`, { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => {
+      toast.success(`${tenant!.terminology.resource} added`);
+      onOpenChange(false);
+      form.reset();
+      void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  if (!tenant) return null;
+  const terms = tenant.terminology;
+  const selected = form.watch("serviceIds") ?? [];
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add {terms.resource.toLowerCase()}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1"
+          onSubmit={form.handleSubmit((values) => save.mutate(resourceSchema.parse(values)))}
+        >
+          <label className="grid gap-1 text-sm font-medium">
+            Name
+            <Input {...form.register("name")} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Kind
+            <Input {...form.register("kind")} placeholder="doctor, room, trainer, chair" />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Capacity
+            <Input type="number" min={1} {...form.register("capacity", { valueAsNumber: true })} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Staff
+            <Select value={form.watch("staffId") || null} onValueChange={(value) => form.setValue("staffId", value ?? "")}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="No staff link" />
+              </SelectTrigger>
+              <SelectContent>
+                {(staff.data ?? [])
+                  .filter((person) => person.status === "active")
+                  .map((person) => (
+                    <SelectItem key={person.id} value={person.id}>
+                      {person.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Services this {terms.resource.toLowerCase()} can perform</legend>
+            {services.length === 0 ? <p className="text-sm text-muted-foreground">Add a service before this can be booked.</p> : null}
+            {services.map((service) => (
+              <label key={service.id} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={selected.includes(service.id)}
+                  onChange={(event) => {
+                    const next = event.target.checked ? [...selected, service.id] : selected.filter((id) => id !== service.id);
+                    form.setValue("serviceIds", next, { shouldValidate: true });
+                  }}
+                />
+                {service.name}
+              </label>
+            ))}
+            {form.formState.errors.serviceIds?.message ? (
+              <p className="text-xs text-destructive">{form.formState.errors.serviceIds.message}</p>
+            ) : null}
+          </fieldset>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Extra fields</legend>
+            {extra.fields.map((field, index) => (
+              <div key={field.id} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                <Input {...form.register(`fields.${index}.key`)} placeholder="Name" aria-label="Extra field name" />
+                <Input {...form.register(`fields.${index}.value`)} placeholder="Value" aria-label="Extra field value" />
+                <Button type="button" variant="outline" onClick={() => extra.remove(index)}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={() => extra.append({ key: "", value: "" })}>
+              Add field
+            </Button>
+            {fieldErrorMessage(form.formState.errors.fields) ? (
+              <p className="text-xs text-destructive">{fieldErrorMessage(form.formState.errors.fields)}</p>
+            ) : null}
+          </fieldset>
+          {form.formState.errors.name?.message || form.formState.errors.kind?.message || form.formState.errors.capacity?.message ? (
+            <p className="text-xs text-destructive">
+              {form.formState.errors.name?.message || form.formState.errors.kind?.message || form.formState.errors.capacity?.message}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="submit" disabled={save.isPending || services.length === 0}>
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
