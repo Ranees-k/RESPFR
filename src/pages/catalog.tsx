@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useFieldArray, useForm, type FieldErrors } from "react-hook-form";
+import { useFieldArray, useForm, type FieldErrors, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,9 @@ type Catalog = {
     serviceIds?: string[];
     about?: string;
     hours?: Record<string, [string, string] | null>;
+    breaks?: Record<string, [string, string] | null>;
+    leave?: { from: string; to: string; note: string }[];
+    notes?: string;
     active: boolean;
   }[];
   classes: { id: string; name: string; startsAt: string; durationMin: number; capacity: number; trainerName: string | null }[];
@@ -41,6 +44,58 @@ type Catalog = {
 };
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+function WeekGrid({
+  form,
+  name,
+  startLabel,
+  endLabel,
+  emptyEnd,
+  emptyStart,
+}: {
+  form: UseFormReturn<z.input<typeof resourceSchema>>;
+  name: "hours" | "breaks";
+  startLabel: string;
+  endLabel: string;
+  emptyStart: string;
+  emptyEnd: string;
+}) {
+  const windows = form.watch(name);
+  return (
+    <div className="grid gap-2">
+      {WEEKDAYS.map((day) => {
+        const value = windows?.[day];
+        return (
+          <label key={day} className="grid items-center gap-2 text-sm sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)]">
+            <span className="uppercase text-muted-foreground">{day}</span>
+            <Input
+              type="time"
+              className="min-w-0"
+              aria-label={`${day} ${startLabel}`}
+              value={value?.[0] ?? ""}
+              onChange={(event) => {
+                const end = value?.[1] ?? emptyEnd;
+                const current = form.getValues(name) ?? {};
+                form.setValue(name, { ...current, [day]: event.target.value ? [event.target.value, end] : null });
+              }}
+            />
+            <Input
+              type="time"
+              className="min-w-0"
+              aria-label={`${day} ${endLabel}`}
+              value={value?.[1] ?? ""}
+              onChange={(event) => {
+                const start = value?.[0] ?? emptyStart;
+                const current = form.getValues(name) ?? {};
+                form.setValue(name, { ...current, [day]: event.target.value ? [start, event.target.value] : null });
+              }}
+            />
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 
 function hoursSummary(hours?: Record<string, [string, string] | null>) {
   if (!hours) return "";
@@ -148,7 +203,14 @@ export function CatalogPage() {
                       {resource.staffName ? ` · ${resource.staffName}` : ""}
                     </p>
                     {resource.about ? <p className="mt-1 text-xs text-muted-foreground">{resource.about}</p> : null}
-                    {hoursSummary(resource.hours) ? <p className="mt-1 text-xs text-muted-foreground">{hoursSummary(resource.hours)}</p> : null}
+                    {hoursSummary(resource.hours) ? <p className="mt-1 text-xs text-muted-foreground">Timing: {hoursSummary(resource.hours)}</p> : null}
+                    {hoursSummary(resource.breaks) ? <p className="mt-1 text-xs text-muted-foreground">Break: {hoursSummary(resource.breaks)}</p> : null}
+                    {resource.leave && resource.leave.length > 0 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Leave: {resource.leave.map((span) => `${span.from} to ${span.to}${span.note ? ` (${span.note})` : ""}`).join("; ")}
+                      </p>
+                    ) : null}
+                    {resource.notes ? <p className="mt-1 text-xs text-muted-foreground">{resource.notes}</p> : null}
                     {resource.serviceNames && resource.serviceNames.length > 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground">{resource.serviceNames.join(", ")}</p>
                     ) : null}
@@ -281,6 +343,9 @@ function ResourceDialog({
       registrationNo: "",
       about: "",
       hours: {},
+      breaks: {},
+      leave: [],
+      notes: "",
       staffId: "",
       serviceIds: [],
       newServices: [],
@@ -297,6 +362,9 @@ function ResourceDialog({
       registrationNo: resource?.registrationNo ?? "",
       about: resource?.about ?? "",
       hours: resource?.hours ?? {},
+      breaks: resource?.breaks ?? {},
+      leave: resource?.leave ?? [],
+      notes: resource?.notes ?? "",
       staffId: "",
       serviceIds: resource?.serviceIds ?? [],
       newServices: [],
@@ -305,6 +373,7 @@ function ResourceDialog({
   }, [open, resource, form]);
   const extra = useFieldArray({ control: form.control, name: "fields" });
   const addedServices = useFieldArray({ control: form.control, name: "newServices" });
+  const leaveRows = useFieldArray({ control: form.control, name: "leave" });
   const save = useMutation({
     mutationFn: (body: z.input<typeof resourceSchema>) =>
       api(resource ? `/api/tenants/${tenant!.id}/resources/${resource.id}` : `/api/tenants/${tenant!.id}/resources`, {
@@ -350,39 +419,46 @@ function ResourceDialog({
             <Textarea {...form.register("about")} placeholder="What a caller should know about this person or room" />
           </label>
           <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">Hours</legend>
-            <p className="text-xs text-muted-foreground">Leave a day blank to follow the business hours. The desk agent and the voice receptionist use this description and schedule.</p>
-            <div className="grid gap-2">
-              {WEEKDAYS.map((day) => {
-                const value = form.watch("hours")?.[day];
-                return (
-                  <label key={day} className="grid items-center gap-2 text-sm sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)]">
-                    <span className="uppercase text-muted-foreground">{day}</span>
-                    <Input
-                      type="time"
-                      className="min-w-0"
-                      aria-label={`${day} opening time`}
-                      value={value?.[0] ?? ""}
-                      onChange={(event) => {
-                        const close = value?.[1] ?? "18:00";
-                        form.setValue(`hours.${day}`, event.target.value ? [event.target.value, close] : null);
-                      }}
-                    />
-                    <Input
-                      type="time"
-                      className="min-w-0"
-                      aria-label={`${day} closing time`}
-                      value={value?.[1] ?? ""}
-                      onChange={(event) => {
-                        const open = value?.[0] ?? "09:00";
-                        form.setValue(`hours.${day}`, event.target.value ? [open, event.target.value] : null);
-                      }}
-                    />
-                  </label>
-                );
-              })}
-            </div>
+            <legend className="text-sm font-medium">Timing</legend>
+            <p className="text-xs text-muted-foreground">When this person is available. A blank day follows the business hours. The receptionist answers customers from this.</p>
+            <WeekGrid form={form} name="hours" startLabel="opening time" endLabel="closing time" emptyStart="09:00" emptyEnd="18:00" />
           </fieldset>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Break</legend>
+            <p className="text-xs text-muted-foreground">A gap when this person cannot be booked, such as lunch. Leave a day blank if there is no break.</p>
+            <WeekGrid form={form} name="breaks" startLabel="break start" endLabel="break end" emptyStart="13:00" emptyEnd="14:00" />
+          </fieldset>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Leave</legend>
+            <p className="text-xs text-muted-foreground">Days this person is away. The receptionist tells customers and does not offer those dates.</p>
+            {leaveRows.fields.map((field, index) => (
+              <div key={field.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+                <Input type="date" aria-label="Leave start" {...form.register(`leave.${index}.from`)} />
+                <Input type="date" aria-label="Leave end" {...form.register(`leave.${index}.to`)} />
+                <Input aria-label="Leave note" placeholder="Reason" {...form.register(`leave.${index}.note`)} />
+                <Button type="button" variant="outline" onClick={() => leaveRows.remove(index)}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={() => leaveRows.append({ from: "", to: "", note: "" })}>
+              Add leave
+            </Button>
+            {form.formState.errors.leave?.message || form.formState.errors.leave?.root?.message ? (
+              <p className="text-xs text-destructive">{form.formState.errors.leave?.message || form.formState.errors.leave?.root?.message}</p>
+            ) : null}
+            {Array.isArray(form.formState.errors.leave)
+              ? form.formState.errors.leave.map((item, index) =>
+                  item?.from?.message || item?.to?.message ? (
+                    <p key={index} className="text-xs text-destructive">{item.from?.message || item.to?.message}</p>
+                  ) : null,
+                )
+              : null}
+          </fieldset>
+          <label className="grid gap-1 text-sm font-medium">
+            Other details
+            <Textarea {...form.register("notes")} placeholder="Languages, cases they do not take, room, or anything else a customer might ask" />
+          </label>
           {tenant.industry === "clinic" ? (
             <>
               <label className="grid gap-1 text-sm font-medium">
