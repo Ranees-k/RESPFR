@@ -54,7 +54,7 @@ export function AgentsPage() {
     <div>
       <PageHeader
         title="AI Agents"
-        description={`${query.data?.name ?? "The agent"} can answer from approved knowledge and change bookings only through server-checked tools.`}
+        description={`${query.data?.name ?? "The agent"} books, reschedules, and cancels appointments, answers from every service, and hands the conversation to a person when it cannot finish.`}
       />
       <p className="mb-4 text-sm text-muted-foreground">
         {me?.aiMode === "live"
@@ -144,6 +144,9 @@ function Playground({ liveAvailable }: { liveAvailable: boolean }) {
           </button>
           {!liveAvailable ? <span className="text-xs text-muted-foreground">Add GEMINI_API_KEY to enable live replies.</span> : null}
         </div>
+        {turn?.conversation.status === "waiting_staff" ? (
+          <p className="border-b bg-amber-50 px-3 py-2 text-sm text-amber-950">Handed to a staff member. Automated replies are paused. Open AI Inbox and choose Take over.</p>
+        ) : null}
         <div ref={scroller} className="max-h-[28rem] space-y-3 overflow-y-auto p-3">
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">Send a customer message. The agent will call tools on the server and only confirm a booking after it is saved.</p>

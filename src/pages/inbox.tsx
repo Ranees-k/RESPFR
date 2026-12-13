@@ -140,7 +140,10 @@ function Thread({ conversationId, onBack, className }: { conversationId: string;
         </Button>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{data?.customerName ?? "Conversation"}</p>
-          <p className="text-xs text-muted-foreground">{data?.channel} · {data?.subject}</p>
+          <p className="text-xs text-muted-foreground">
+            {data?.channel} · {data?.subject}
+            {data?.status === "waiting_staff" ? " · Waiting for a staff member" : ""}
+          </p>
         </div>
         <div className="ml-auto flex flex-wrap justify-end gap-1">
           {data?.status === "ai_handling" || data?.status === "waiting_staff" ? (
