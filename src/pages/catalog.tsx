@@ -34,7 +34,7 @@ type Catalog = {
     serviceIds?: string[];
     about?: string;
     hours?: Record<string, [string, string] | null>;
-    breaks?: Record<string, [string, string] | null>;
+    breaks?: { day: string; from: string; to: string; note: string }[];
     leave?: { from: string; to: string; note: string }[];
     notes?: string;
     active: boolean;
@@ -54,7 +54,7 @@ function WeekGrid({
   emptyStart,
 }: {
   form: UseFormReturn<z.input<typeof resourceSchema>>;
-  name: "hours" | "breaks";
+  name: "hours";
   startLabel: string;
   endLabel: string;
   emptyStart: string;
@@ -95,6 +95,15 @@ function WeekGrid({
       })}
     </div>
   );
+}
+
+function breakSummary(breaks?: { day: string; from: string; to: string; note?: string }[]) {
+  if (!breaks?.length) return "";
+  const order = WEEKDAYS as readonly string[];
+  return [...breaks]
+    .sort((left, right) => order.indexOf(left.day) - order.indexOf(right.day) || left.from.localeCompare(right.from))
+    .map((span) => `${span.day} ${span.from.slice(0, 5)}–${span.to.slice(0, 5)}${span.note ? ` (${span.note})` : ""}`)
+    .join(" · ");
 }
 
 function hoursSummary(hours?: Record<string, [string, string] | null>) {
@@ -204,7 +213,7 @@ export function CatalogPage() {
                     </p>
                     {resource.about ? <p className="mt-1 text-xs text-muted-foreground">{resource.about}</p> : null}
                     {hoursSummary(resource.hours) ? <p className="mt-1 text-xs text-muted-foreground">Timing: {hoursSummary(resource.hours)}</p> : null}
-                    {hoursSummary(resource.breaks) ? <p className="mt-1 text-xs text-muted-foreground">Break: {hoursSummary(resource.breaks)}</p> : null}
+                    {breakSummary(resource.breaks) ? <p className="mt-1 text-xs text-muted-foreground">Breaks: {breakSummary(resource.breaks)}</p> : null}
                     {resource.leave && resource.leave.length > 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground">
                         Leave: {resource.leave.map((span) => `${span.from} to ${span.to}${span.note ? ` (${span.note})` : ""}`).join("; ")}
@@ -343,7 +352,7 @@ function ResourceDialog({
       registrationNo: "",
       about: "",
       hours: {},
-      breaks: {},
+      breaks: [],
       leave: [],
       notes: "",
       staffId: "",
@@ -362,7 +371,7 @@ function ResourceDialog({
       registrationNo: resource?.registrationNo ?? "",
       about: resource?.about ?? "",
       hours: resource?.hours ?? {},
-      breaks: resource?.breaks ?? {},
+      breaks: resource?.breaks ?? [],
       leave: resource?.leave ?? [],
       notes: resource?.notes ?? "",
       staffId: "",
@@ -373,6 +382,7 @@ function ResourceDialog({
   }, [open, resource, form]);
   const extra = useFieldArray({ control: form.control, name: "fields" });
   const addedServices = useFieldArray({ control: form.control, name: "newServices" });
+  const breakRows = useFieldArray({ control: form.control, name: "breaks" });
   const leaveRows = useFieldArray({ control: form.control, name: "leave" });
   const save = useMutation({
     mutationFn: (body: z.input<typeof resourceSchema>) =>
@@ -424,9 +434,42 @@ function ResourceDialog({
             <WeekGrid form={form} name="hours" startLabel="opening time" endLabel="closing time" emptyStart="09:00" emptyEnd="18:00" />
           </fieldset>
           <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">Break</legend>
-            <p className="text-xs text-muted-foreground">A gap when this person cannot be booked, such as lunch. Leave a day blank if there is no break.</p>
-            <WeekGrid form={form} name="breaks" startLabel="break start" endLabel="break end" emptyStart="13:00" emptyEnd="14:00" />
+            <legend className="text-sm font-medium">Breaks</legend>
+            <p className="text-xs text-muted-foreground">Add every gap in a day, such as tea and lunch. The receptionist will not offer any of those times.</p>
+            {breakRows.fields.map((field, index) => (
+              <div key={field.id} className="grid gap-2 rounded-lg border p-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[5.5rem_minmax(9.5rem,1fr)_minmax(9.5rem,1fr)_auto]">
+                  <select
+                    className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm"
+                    aria-label="Break day"
+                    {...form.register(`breaks.${index}.day`)}
+                  >
+                    <option value="">Day</option>
+                    {WEEKDAYS.map((day) => (
+                      <option key={day} value={day}>
+                        {day.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                  <Input type="time" className="min-w-0" aria-label="Break start" {...form.register(`breaks.${index}.from`)} />
+                  <Input type="time" className="min-w-0" aria-label="Break end" {...form.register(`breaks.${index}.to`)} />
+                  <Button type="button" variant="outline" onClick={() => breakRows.remove(index)}>
+                    Remove
+                  </Button>
+                </div>
+                <Input aria-label="Break note" placeholder="Tea, lunch" {...form.register(`breaks.${index}.note`)} />
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={() => breakRows.append({ day: "", from: "", to: "", note: "" })}>
+              Add break
+            </Button>
+            {Array.isArray(form.formState.errors.breaks)
+              ? form.formState.errors.breaks.map((item, index) =>
+                  item?.day?.message || item?.from?.message || item?.to?.message ? (
+                    <p key={index} className="text-xs text-destructive">{item.day?.message || item.from?.message || item.to?.message}</p>
+                  ) : null,
+                )
+              : null}
           </fieldset>
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Leave</legend>
