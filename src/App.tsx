@@ -18,6 +18,7 @@ import { OverviewPage } from "@/pages/overview";
 import { PlatformPage } from "@/pages/platform";
 import { SettingsPage } from "@/pages/settings";
 import { TeamPage } from "@/pages/team";
+import { VoicePage } from "@/pages/voice";
 import { WorkspaceProvider } from "@/workspace";
 
 const queryClient = new QueryClient({
@@ -85,6 +86,7 @@ function Desk() {
           <Route path="/customers/:customerId" element={<CustomerPage />} />
           <Route path="/catalog" element={<CatalogPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/voice" element={<VoicePage />} />
           <Route path="/knowledge" element={<KnowledgePage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/integrations" element={<IntegrationsPage />} />

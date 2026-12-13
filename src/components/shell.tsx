@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AudioLines,
   BarChart3,
   Bell,
   BookOpen,
@@ -46,6 +47,7 @@ const NAV = [
   { to: "/customers", label: "Customers", icon: Users, term: "customers" as const },
   { to: "/catalog", label: "Services & resources", icon: Wrench, term: "catalog" as const },
   { to: "/agents", label: "AI Agents", icon: Bot },
+  { to: "/voice", label: "Voice receptionist", icon: AudioLines },
   { to: "/knowledge", label: "Knowledge Base", icon: BookOpen },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
   { to: "/integrations", label: "Integrations", icon: Plug },
@@ -75,6 +77,7 @@ const CRUMB: Record<string, string> = {
   "/customers": "Customers",
   "/catalog": "Services & resources",
   "/agents": "AI Agents",
+  "/voice": "Voice receptionist",
   "/knowledge": "Knowledge Base",
   "/analytics": "Analytics",
   "/integrations": "Integrations",

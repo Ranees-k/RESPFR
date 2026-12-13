@@ -25,3 +25,5 @@ npm run preview
 ```
 
 `src/shared` is a copy of the API project's shared schemas and industry labels. Keep the two copies in step when those contracts change.
+
+Voice receptionist is at `/voice`. The API holds `GEMINI_API_KEY` and speaks through Gemini Live. Optional API settings are `GEMINI_LIVE_MODEL` (default `gemini-4-live`) and `GEMINI_LIVE_VOICE` (default `Kore`).
