@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { api } from "@/lib/api";
 import { resourceSchema } from "@shared/schemas.ts";
@@ -31,11 +32,23 @@ type Catalog = {
     meta?: { key: string; value: string }[];
     serviceNames?: string[];
     serviceIds?: string[];
+    about?: string;
+    hours?: Record<string, [string, string] | null>;
     active: boolean;
   }[];
   classes: { id: string; name: string; startsAt: string; durationMin: number; capacity: number; trainerName: string | null }[];
   memberships: { plan_name: string; status: string; members: number }[];
 };
+
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+function hoursSummary(hours?: Record<string, [string, string] | null>) {
+  if (!hours) return "";
+  return WEEKDAYS.flatMap((day) => {
+    const window = hours[day];
+    return window ? [`${day} ${window[0]}–${window[1]}`] : [];
+  }).join(" · ");
+}
 
 export function CatalogPage() {
   const { tenant } = useWorkspace();
@@ -134,6 +147,8 @@ export function CatalogPage() {
                       {` · capacity ${resource.capacity}`}
                       {resource.staffName ? ` · ${resource.staffName}` : ""}
                     </p>
+                    {resource.about ? <p className="mt-1 text-xs text-muted-foreground">{resource.about}</p> : null}
+                    {hoursSummary(resource.hours) ? <p className="mt-1 text-xs text-muted-foreground">{hoursSummary(resource.hours)}</p> : null}
                     {resource.serviceNames && resource.serviceNames.length > 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground">{resource.serviceNames.join(", ")}</p>
                     ) : null}
@@ -264,6 +279,8 @@ function ResourceDialog({
       capacity: 1,
       specialty: "",
       registrationNo: "",
+      about: "",
+      hours: {},
       staffId: "",
       serviceIds: [],
       newServices: [],
@@ -278,6 +295,8 @@ function ResourceDialog({
       capacity: resource?.capacity ?? 1,
       specialty: resource?.specialty ?? "",
       registrationNo: resource?.registrationNo ?? "",
+      about: resource?.about ?? "",
+      hours: resource?.hours ?? {},
       staffId: "",
       serviceIds: resource?.serviceIds ?? [],
       newServices: [],
@@ -305,14 +324,15 @@ function ResourceDialog({
   const selected = form.watch("serviceIds") ?? [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{resource ? "Edit" : "Add"} {terms.resource.toLowerCase()}</DialogTitle>
         </DialogHeader>
         <form
-          className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1"
+          className="grid min-w-0 gap-3"
           onSubmit={form.handleSubmit(() => save.mutate(form.getValues()))}
         >
+          <div className="grid max-h-[60vh] min-w-0 gap-3 overflow-y-auto overflow-x-hidden pr-1">
           <label className="grid gap-1 text-sm font-medium">
             Name
             <Input {...form.register("name")} />
@@ -325,6 +345,44 @@ function ResourceDialog({
             Capacity
             <Input type="number" min={1} {...form.register("capacity", { valueAsNumber: true })} />
           </label>
+          <label className="grid gap-1 text-sm font-medium">
+            About
+            <Textarea {...form.register("about")} placeholder="What a caller should know about this person or room" />
+          </label>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Hours</legend>
+            <p className="text-xs text-muted-foreground">Leave a day blank to follow the business hours. The desk agent and the voice receptionist use this description and schedule.</p>
+            <div className="grid gap-2">
+              {WEEKDAYS.map((day) => {
+                const value = form.watch("hours")?.[day];
+                return (
+                  <label key={day} className="grid items-center gap-2 text-sm sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)]">
+                    <span className="uppercase text-muted-foreground">{day}</span>
+                    <Input
+                      type="time"
+                      className="min-w-0"
+                      aria-label={`${day} opening time`}
+                      value={value?.[0] ?? ""}
+                      onChange={(event) => {
+                        const close = value?.[1] ?? "18:00";
+                        form.setValue(`hours.${day}`, event.target.value ? [event.target.value, close] : null);
+                      }}
+                    />
+                    <Input
+                      type="time"
+                      className="min-w-0"
+                      aria-label={`${day} closing time`}
+                      value={value?.[1] ?? ""}
+                      onChange={(event) => {
+                        const open = value?.[0] ?? "09:00";
+                        form.setValue(`hours.${day}`, event.target.value ? [open, event.target.value] : null);
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
           {tenant.industry === "clinic" ? (
             <>
               <label className="grid gap-1 text-sm font-medium">
@@ -354,14 +412,14 @@ function ResourceDialog({
               </label>
             ))}
             {addedServices.fields.length > 0 ? (
-              <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-[1fr_5.5rem_6.5rem_auto]">
+              <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_auto]">
                 <span>Name</span>
                 <span>Minutes</span>
                 <span>Price ₹</span>
               </div>
             ) : null}
             {addedServices.fields.map((field, index) => (
-              <div key={field.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_5.5rem_6.5rem_auto]">
+              <div key={field.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_auto]">
                 <Input {...form.register(`newServices.${index}.name`)} placeholder="New service name" aria-label="New service name" />
                 <Input
                   type="number"
@@ -395,7 +453,7 @@ function ResourceDialog({
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Extra fields</legend>
             {extra.fields.map((field, index) => (
-              <div key={field.id} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+              <div key={field.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
                 <Input {...form.register(`fields.${index}.key`)} placeholder="Name" aria-label="Extra field name" />
                 <Input {...form.register(`fields.${index}.value`)} placeholder="Value" aria-label="Extra field value" />
                 <Button type="button" variant="outline" onClick={() => extra.remove(index)}>
@@ -415,6 +473,7 @@ function ResourceDialog({
               {form.formState.errors.name?.message || form.formState.errors.kind?.message || form.formState.errors.capacity?.message}
             </p>
           ) : null}
+          </div>
           <DialogFooter>
             <Button type="submit" disabled={save.isPending}>
               Save

@@ -26,4 +26,6 @@ npm run preview
 
 `src/shared` is a copy of the API project's shared schemas and industry labels. Keep the two copies in step when those contracts change.
 
+Adding or editing a doctor, room, or trainer collects a description and optional weekly hours along with the name, services, prices, and extra fields. Blank days follow the business hours. The desk agent and the voice receptionist read that record.
+
 Voice receptionist is at `/voice`. The API holds `GEMINI_API_KEY` and speaks through Gemini Live. Optional API settings are `GEMINI_LIVE_MODEL` (default `gemini-4-live`) and `GEMINI_LIVE_VOICE` (default `Kore`).
