@@ -39,8 +39,8 @@ export function TeamPage() {
   return (
     <div>
       <PageHeader
-        title="Team & staff"
-        description={`${tenant.terminology.team}. Roles are owner, admin, manager, receptionist, and staff. Assignment happens in the inbox and on bookings.`}
+        title={tenant.terminology.team}
+        description="Roles are owner, admin, manager, receptionist, and staff. Assignment happens in the inbox and on bookings."
         action={<Button onClick={() => setOpen(true)}>Add staff</Button>}
       />
       {query.isLoading ? <LoadingBlock /> : null}

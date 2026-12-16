@@ -54,7 +54,7 @@ export function CustomersPage() {
                 <th className="px-3 py-2 font-medium">Phone</th>
                 <th className="px-3 py-2 font-medium">Email</th>
                 <th className="px-3 py-2 font-medium">Type</th>
-                <th className="px-3 py-2 font-medium">Bookings</th>
+                <th className="px-3 py-2 font-medium">{terms.bookings}</th>
                 <th className="px-3 py-2 font-medium">Last interaction</th>
                 <th className="px-3 py-2 font-medium">Status</th>
               </tr>

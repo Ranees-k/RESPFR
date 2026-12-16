@@ -16,13 +16,14 @@ import {
   Plug,
   Search,
   Settings,
+  SlidersHorizontal,
   Users,
   UsersRound,
   Wrench,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import type { Terminology } from "@shared/industry.ts";
+import { modulesOf, type Terminology } from "@shared/industry.ts";
 import { api } from "@/lib/api";
 import { useWorkspace } from "@/workspace";
 import { Button } from "@/components/ui/button";
@@ -41,25 +42,33 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/admin", label: "Admin", icon: SlidersHorizontal, ownerOnly: true },
   { to: "/platform", label: "All customers", icon: Building2, ownerOnly: true },
-  { to: "/inbox", label: "AI Inbox", icon: Inbox },
-  { to: "/bookings", label: "Bookings", icon: CalendarDays, term: "bookings" as const },
-  { to: "/customers", label: "Customers", icon: Users, term: "customers" as const },
-  { to: "/catalog", label: "Services & resources", icon: Wrench, term: "catalog" as const },
-  { to: "/agents", label: "AI Agents", icon: Bot },
-  { to: "/voice", label: "Voice receptionist", icon: AudioLines },
-  { to: "/knowledge", label: "Knowledge Base", icon: BookOpen },
+  { to: "/inbox", label: "AI Inbox", icon: Inbox, module: "inbox" },
+  { to: "/bookings", label: "Bookings", icon: CalendarDays, term: "bookings" as const, module: "bookings" },
+  { to: "/customers", label: "Customers", icon: Users, term: "customers" as const, module: "people" },
+  { to: "/catalog", label: "Services & resources", icon: Wrench, term: "catalog" as const, module: "catalog" },
+  { to: "/agents", label: "AI Agents", icon: Bot, module: "agent" },
+  { to: "/voice", label: "Voice receptionist", icon: AudioLines, module: "agent" },
+  { to: "/knowledge", label: "Knowledge Base", icon: BookOpen, module: "knowledge" },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
   { to: "/integrations", label: "Integrations", icon: Plug },
-  { to: "/team", label: "Team & staff", icon: UsersRound },
+  { to: "/team", label: "Team", icon: UsersRound, term: "team" as const, module: "team" },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
+
+function navVisible(item: { module?: string }, modules: readonly string[]) {
+  if (item.module === "catalog") return modules.includes("resources") || modules.includes("services");
+  if (!item.module) return true;
+  return modules.includes(item.module);
+}
 
 function crumb(path: string, terms: Terminology) {
   if (path.startsWith("/customers/")) return terms.customer;
   if (path === "/customers") return terms.customers;
   if (path === "/bookings") return terms.bookings;
   if (path === "/catalog") return terms.catalog;
+  if (path === "/team") return terms.team;
   return CRUMB[path] ?? "Meridian";
 }
 
@@ -71,6 +80,7 @@ const ROLE_LABEL = {
 
 const CRUMB: Record<string, string> = {
   "/": "Overview",
+  "/admin": "Admin",
   "/platform": "All customers",
   "/inbox": "AI Inbox",
   "/bookings": "Bookings",
@@ -121,6 +131,8 @@ export function Shell({ children }: { children: ReactNode }) {
       customers={tenant.terminology.customers}
       bookings={tenant.terminology.bookings}
       catalog={tenant.terminology.catalog}
+      team={tenant.terminology.team}
+      modules={modulesOf(tenant.terminology)}
       tenants={tenants.map((item) => ({ id: item.id, name: item.name, industry: item.terminology.industryLabel }))}
       tenantId={tenant.id}
       canSwitch={canSwitch}
@@ -188,6 +200,8 @@ function WorkspaceNav({
   customers,
   bookings,
   catalog,
+  team,
+  modules,
   tenants,
   tenantId,
   canSwitch,
@@ -203,6 +217,8 @@ function WorkspaceNav({
   customers: string;
   bookings: string;
   catalog: string;
+  team: string;
+  modules: readonly string[];
   tenants: { id: string; name: string; industry: string }[];
   tenantId: string;
   canSwitch: boolean;
@@ -212,7 +228,7 @@ function WorkspaceNav({
   onNavigate: () => void;
   onSignOut: () => void;
 }) {
-  const labels: Record<string, string> = { customers, bookings, catalog };
+  const labels: Record<string, string> = { customers, bookings, catalog, team };
   const identity = (
     <span className={cn("flex w-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left", collapsed && "justify-center px-0")}>
       <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
@@ -267,7 +283,7 @@ function WorkspaceNav({
         )}
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-        {NAV.filter((item) => !("ownerOnly" in item) || !item.ownerOnly || owner).map((item) => {
+        {NAV.filter((item) => (!("ownerOnly" in item) || !item.ownerOnly || owner) && navVisible(item, modules)).map((item) => {
           const label = item.term ? labels[item.term] : item.label;
           const Icon = item.icon;
           return (
@@ -279,14 +295,14 @@ function WorkspaceNav({
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "flex items-start gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
                   collapsed && "justify-center",
                   isActive && "bg-muted font-medium text-foreground",
                 )
               }
             >
-              <Icon className="size-4 shrink-0" />
-              {collapsed ? null : <span className="truncate">{label}</span>}
+              <Icon className="mt-0.5 size-4 shrink-0" />
+              {collapsed ? null : <span className="min-w-0 whitespace-normal leading-snug">{label}</span>}
             </NavLink>
           );
         })}

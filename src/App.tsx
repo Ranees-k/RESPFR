@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Shell } from "@/components/shell";
 import { ApiError, api } from "@/lib/api";
 import type { Me } from "@/lib/types";
+import { AdminPage } from "@/pages/admin";
 import { AgentsPage } from "@/pages/agents";
 import { AnalyticsPage } from "@/pages/analytics";
 import { BookingsPage } from "@/pages/bookings";
@@ -79,6 +80,7 @@ function Desk() {
         <Routes>
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/admin" element={<AdminPage />} />
           <Route path="/platform" element={<PlatformPage />} />
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/bookings" element={<BookingsPage />} />

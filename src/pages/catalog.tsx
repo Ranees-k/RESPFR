@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { api } from "@/lib/api";
+import { modulesOf, resourceKindsOf, type Terminology } from "@shared/industry.ts";
 import { resourceSchema } from "@shared/schemas.ts";
 import { money, when } from "@/lib/format";
 import { useWorkspace } from "@/workspace";
@@ -44,6 +45,29 @@ type Catalog = {
 };
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+function roleName(kind: string, terms: Terminology) {
+  return resourceKindsOf(terms).find((item) => item.singular.toLowerCase() === kind.toLowerCase())?.singular ?? (kind || terms.resource);
+}
+
+function addResourceLabel(terms: Terminology) {
+  const kinds = resourceKindsOf(terms);
+  if (kinds.length <= 1) return `Add ${kinds[0].singular.toLowerCase()}`;
+  return `Add ${kinds.map((kind) => kind.singular.toLowerCase()).join(" or ")}`;
+}
+
+function catalogDescription(terms: Terminology, showServices: boolean, showResources: boolean) {
+  if (showServices && showResources) return `${terms.services} and ${terms.resources.toLowerCase()} the agent is allowed to book.`;
+  if (showResources) return `${terms.resources} the agent is allowed to book.`;
+  return `${terms.services} the agent is allowed to book.`;
+}
+
+function kindOptions(kinds: { singular: string; plural: string }[], current: string | undefined) {
+  if (current && !kinds.some((kind) => kind.singular.toLowerCase() === current.toLowerCase())) {
+    return [...kinds, { singular: current, plural: current }];
+  }
+  return kinds;
+}
 
 function WeekGrid({
   form,
@@ -126,9 +150,10 @@ export function CatalogPage() {
     queryFn: () => api<Catalog>(`/api/tenants/${tenant!.id}/catalog`),
   });
   const remove = useMutation({
-    mutationFn: (resourceId: string) => api(`/api/tenants/${tenant!.id}/resources/${resourceId}`, { method: "DELETE" }),
-    onSuccess: () => {
-      toast.success(`${tenant!.terminology.resource} deleted`);
+    mutationFn: (resource: Catalog["resources"][number]) =>
+      api(`/api/tenants/${tenant!.id}/resources/${resource.id}`, { method: "DELETE" }),
+    onSuccess: (_result, resource) => {
+      toast.success(`${roleName(resource.kind, tenant!.terminology)} deleted`);
       setRemoving(null);
       void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
     },
@@ -144,7 +169,8 @@ export function CatalogPage() {
         body: JSON.stringify({ active: !resource.active }),
       }),
     onSuccess: (_result, resource) => {
-      toast.success(resource.active ? `${tenant!.terminology.resource} disabled` : `${tenant!.terminology.resource} enabled`);
+      const label = roleName(resource.kind, tenant!.terminology);
+      toast.success(resource.active ? `${label} disabled` : `${label} enabled`);
       void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
     },
     onError: (error: Error) => toast.error(error.message),
@@ -154,23 +180,29 @@ export function CatalogPage() {
   if (query.error) return <ErrorBlock error={query.error} onRetry={() => void query.refetch()} />;
   const data = query.data!;
   const terms = tenant.terminology;
+  const modules = modulesOf(terms);
+  const showServices = modules.includes("services");
+  const showResources = modules.includes("resources");
   return (
     <div>
       <PageHeader
         title={terms.catalog}
-        description={`${terms.services} and ${terms.resources.toLowerCase()} the agent is allowed to book.`}
+        description={catalogDescription(terms, showServices, showResources)}
         action={
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setCreating(true);
-            }}
-          >
-            Add {terms.resource.toLowerCase()}
-          </Button>
+          showResources ? (
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setCreating(true);
+              }}
+            >
+              {addResourceLabel(terms)}
+            </Button>
+          ) : null
         }
       />
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className={`grid gap-3 ${showServices && showResources ? "lg:grid-cols-2" : ""}`}>
+        {showServices ? (
         <section className="rounded-lg border bg-card">
           <h2 className="border-b px-4 py-3 text-sm font-medium">{terms.services}</h2>
           {data.services.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None yet.</p> : null}
@@ -190,6 +222,8 @@ export function CatalogPage() {
             ))}
           </ul>
         </section>
+        ) : null}
+        {showResources ? (
         <section className="rounded-lg border bg-card">
           <h2 className="border-b px-4 py-3 text-sm font-medium">{terms.resources}</h2>
           {data.resources.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None yet.</p> : null}
@@ -203,7 +237,7 @@ export function CatalogPage() {
                       {resource.active ? null : <span className="ml-2 text-xs font-normal text-muted-foreground">Disabled</span>}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {resource.specialty || resource.kind}
+                      {resource.specialty || roleName(resource.kind, terms)}
                       {resource.roomNumber ? ` · Room ${resource.roomNumber}` : ""}
                       {resource.floor ? ` · Floor ${resource.floor}` : ""}
                       {resource.beds ? ` · ${resource.beds} beds` : ""}
@@ -245,6 +279,7 @@ export function CatalogPage() {
             ))}
           </ul>
         </section>
+        ) : null}
         {data.classes.length > 0 ? (
           <section className="rounded-lg border bg-card">
             <h2 className="border-b px-4 py-3 text-sm font-medium">Class schedule</h2>
@@ -293,13 +328,13 @@ export function CatalogPage() {
             <DialogTitle>Delete {removing?.name}?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This removes the {terms.resource.toLowerCase()} from the bookable list. If they already have appointments, disable them instead.
+            This removes the {removing ? roleName(removing.kind, terms).toLowerCase() : terms.resource.toLowerCase()} from the bookable list. If they already have appointments, disable them instead.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRemoving(null)}>
               Cancel
             </Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => removing && remove.mutate(removing.id)}>
+            <Button variant="destructive" disabled={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
               Delete
             </Button>
           </DialogFooter>
@@ -362,10 +397,10 @@ function ResourceDialog({
     },
   });
   useEffect(() => {
-    if (!open) return;
+    if (!open || !tenant) return;
     form.reset({
       name: resource?.name ?? "",
-      kind: resource?.kind ?? "",
+      kind: resource?.kind || resourceKindsOf(tenant.terminology)[0]?.singular.toLowerCase() || "",
       capacity: resource?.capacity ?? 1,
       specialty: resource?.specialty ?? "",
       registrationNo: resource?.registrationNo ?? "",
@@ -379,7 +414,7 @@ function ResourceDialog({
       newServices: [],
       fields: resource?.meta?.length ? resource.meta : [{ key: "", value: "" }],
     });
-  }, [open, resource, form]);
+  }, [open, resource, form, tenant]);
   const extra = useFieldArray({ control: form.control, name: "fields" });
   const addedServices = useFieldArray({ control: form.control, name: "newServices" });
   const breakRows = useFieldArray({ control: form.control, name: "breaks" });
@@ -390,8 +425,9 @@ function ResourceDialog({
         method: resource ? "PATCH" : "POST",
         body: JSON.stringify(body),
       }),
-    onSuccess: () => {
-      toast.success(resource ? `${tenant!.terminology.resource} updated` : `${tenant!.terminology.resource} added`);
+    onSuccess: (_result, body) => {
+      const label = roleName(String(body.kind), tenant!.terminology);
+      toast.success(resource ? `${label} updated` : `${label} added`);
       onOpenChange(false);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ["tenant", tenant!.id, "catalog"] });
@@ -400,12 +436,14 @@ function ResourceDialog({
   });
   if (!tenant) return null;
   const terms = tenant.terminology;
+  const kinds = resourceKindsOf(terms);
+  const currentKind = form.watch("kind");
   const selected = form.watch("serviceIds") ?? [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{resource ? "Edit" : "Add"} {terms.resource.toLowerCase()}</DialogTitle>
+          <DialogTitle>{resource ? `Edit ${roleName(resource.kind, terms).toLowerCase()}` : addResourceLabel(terms)}</DialogTitle>
         </DialogHeader>
         <form
           className="grid min-w-0 gap-3"
@@ -416,10 +454,24 @@ function ResourceDialog({
             Name
             <Input {...form.register("name")} />
           </label>
-          <label className="grid gap-1 text-sm font-medium">
-            Kind
-            <Input {...form.register("kind")} placeholder="doctor, room, trainer, chair" />
-          </label>
+          {kinds.length > 1 ? (
+            <label className="grid gap-1 text-sm font-medium">
+              Role
+              <select
+                className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm"
+                aria-label="Role"
+                {...form.register("kind")}
+              >
+                {kindOptions(kinds, currentKind).map((kind) => (
+                  <option key={kind.singular} value={kind.singular.toLowerCase()}>
+                    {kind.singular}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <input type="hidden" {...form.register("kind")} />
+          )}
           <label className="grid gap-1 text-sm font-medium">
             Capacity
             <Input type="number" min={1} {...form.register("capacity", { valueAsNumber: true })} />

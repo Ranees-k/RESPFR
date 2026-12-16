@@ -15,7 +15,7 @@ The UI is at port 5281. Sign in with a sample user ID:
 
 | User ID | Password | Sees |
 | --- | --- | --- |
-| `owner` | `meridian` | Every workspace and every customer |
+| `owner` | `meridian` | Every workspace and every customer. Admin names the people and bookable roles for a new workspace. |
 | `abc.manager` | `clinic123` | ABC Dental Clinic only |
 | `abc.reception` | `clinic123` | ABC Dental Clinic only |
 
